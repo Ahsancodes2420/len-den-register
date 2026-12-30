@@ -218,6 +218,14 @@ public class MainActivity extends Activity {
         return s;
     }
 
+    /** Small, subtle founder credit shown at the bottom of a page. */
+    private TextView founderCredit() {
+        TextView t = tv("Founder · Ahsan Javaid", 12, MUTED, false);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(18), 0, dp(6));
+        return t;
+    }
+
     private LinearLayout header(String title, String subtitle) {
         LinearLayout h = column(20);
         GradientDrawable g = new GradientDrawable(
@@ -284,6 +292,7 @@ public class MainActivity extends Activity {
         listBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(listBox);
         fillPeople(listBox, people, query);
+        root.addView(founderCredit());
 
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
@@ -314,6 +323,7 @@ public class MainActivity extends Activity {
                 "Save your register, bring it back, or download it as PDF"));
         root.addView(backupCard());
         root.addView(pdfCard());
+        root.addView(founderCredit());
 
         setContentView(scroll(root));
     }

@@ -1,0 +1,82 @@
+// Len-Den Register — single-module Gradle build.
+// Existing layout is kept (src/, res/, AndroidManifest.xml in the root)
+// via sourceSets below, so no files had to move.
+plugins {
+    id 'com.android.application' version '8.5.2'
+    id 'com.google.gms.google-services' version '4.4.2'
+}
+
+android {
+    namespace 'com.ahsanjavaid.lendenregister'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.ahsanjavaid.lendenregister'
+        minSdk 24
+        targetSdk 34
+        versionCode 5
+        versionName '2.0'
+    }
+
+    signingConfigs {
+        // Debug-grade stable key so every published APK has the same
+        // signature (updates install over old versions, SHA-1 for
+        // Firebase stays constant). build.sh decodes signing.keystore
+        // from signing.keystore.b64 before building.
+        // NOTE: this key is in the public repo, so anyone can sign with
+        // it. It is NOT a private release key. Before any Play Store
+        // release, create a proper release key kept in GitHub secrets.
+        stable {
+            storeFile file('signing.keystore')
+            storePassword 'lendenregister'
+            keyAlias 'lenden'
+            keyPassword 'lendenregister'
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.stable
+            minifyEnabled false
+        }
+        debug {
+            signingConfig signingConfigs.stable
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src']
+            res.srcDirs = ['res']
+            assets.srcDirs = []
+            jniLibs.srcDirs = []
+            aidl.srcDirs = []
+            renderscript.srcDirs = []
+            resources.srcDirs = []
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}']
+        }
+    }
+}
+
+dependencies {
+    implementation platform('com.google.firebase:firebase-bom:33.1.2')
+    implementation 'com.google.firebase:firebase-auth'
+    implementation 'com.google.firebase:firebase-firestore'
+    implementation 'com.google.android.gms:play-services-auth:21.2.0'
+}

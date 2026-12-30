@@ -57,12 +57,15 @@ phone. No account, no internet, no permissions.
   (+ received / − given). PDF is for viewing, printing and sharing;
   the JSON backup is the file used for Restore
 - Data saved locally on the phone (SQLite), starts completely empty
+- Small founder credit — **Founder · Ahsan Javaid** — at the bottom of
+  the front page and the Backup, restore & PDF page, and in the footer
+  of every downloaded PDF page
 
 ## Version
 
-1.2 (versionCode 3) — backup, restore and PDF moved to their own page;
-front page is just hisaab, search and people. PDF page offers whole
-register or one person. (1.1 added backup/restore and PDF download.)
+1.3 (versionCode 4) — small founder credit added to the app pages and
+PDF footer. (1.2 moved backup, restore and PDF to their own page;
+1.1 added backup/restore and PDF download.)
 
 ## Build
 

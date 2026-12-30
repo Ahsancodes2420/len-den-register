@@ -40,11 +40,24 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import com.google.android.gms.auth.api.signin.GoogleSignIn;
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
+import com.google.android.gms.auth.api.signin.GoogleSignInClient;
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+import com.google.android.gms.common.api.ApiException;
+import com.google.android.gms.tasks.Task;
+import com.google.firebase.auth.AuthCredential;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.auth.GoogleAuthProvider;
+
 /**
  * Kashmiri Len-Den Register.
  * People-only structure: open a person, record Mubarak money, roti, tram and
  * other gifts given/received, with occasion, reason and date.
- * All data stays on this phone. Starts completely empty.
+ * Local SQLite works fully offline and starts completely empty.
+ * Optional Google login (v2.0) saves the register online so deleting
+ * and reinstalling the app, then logging in, brings the data back.
  */
 public class MainActivity extends Activity {
 
@@ -61,10 +74,13 @@ public class MainActivity extends Activity {
     private static final int REQ_RESTORE = 42;
     private static final int REQ_PDF_ALL = 43;
     private static final int REQ_PDF_PERSON = 44;
+    private static final int REQ_SIGN_IN = 9001;
 
     private long pdfPersonId = -1;
 
     private Db db;
+    private CloudSync cloudSync;
+    private TextView cloudStatusView;
     private long openPersonId = -1;
     private boolean onToolsPage = false;
 
@@ -72,7 +88,30 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         db = new Db(this);
+        cloudSync = new CloudSync(this, new CloudSync.LocalStore() {
+            public Backup.Data currentData() { return currentBackupData(); }
+            public void applyData(Backup.Data data) { applyDataToDb(data); }
+        }, new CloudSync.Listener() {
+            public void onStatus(CloudSync.Status status, String detail) {
+                if (cloudStatusView != null) {
+                    cloudStatusView.setText(cloudStatusText());
+                }
+            }
+            public void onDownloaded(int people, int entries) {
+                Toast.makeText(MainActivity.this,
+                        "Saved register downloaded: " + people + " people, "
+                                + entries + " entries", Toast.LENGTH_LONG).show();
+                if (onToolsPage) showTools();
+                else if (openPersonId != -1) showProfile(openPersonId);
+                else showHome("");
+            }
+            public void onConflict(Backup.Data cloudData, long cloudUpdatedAt) {
+                showConflictDialog(cloudData, cloudUpdatedAt);
+            }
+        });
         showHome("");
+        // If already signed in, check the cloud register on start.
+        cloudSync.syncNow();
     }
 
     @Override
@@ -218,12 +257,15 @@ public class MainActivity extends Activity {
         return s;
     }
 
-    /** Small, subtle founder credit shown at the bottom of a page. */
-    private TextView founderCredit() {
-        TextView t = tv("Founder · Ahsan Javaid", 12, MUTED, false);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, dp(18), 0, dp(6));
-        return t;
+    /** About card — the one proper founder mention inside the app. */
+    private LinearLayout aboutCard() {
+        LinearLayout card = card();
+        card.addView(serif("About", 18, EMERALD));
+        TextView body = tv("Len-Den Register · Version 2.0\n"
+                + "Founded by Ahsan Javaid", 14, MUTED, false);
+        body.setPadding(0, dp(4), 0, 0);
+        card.addView(body);
+        return card;
     }
 
     private LinearLayout header(String title, String subtitle) {
@@ -292,7 +334,12 @@ public class MainActivity extends Activity {
         listBox.setOrientation(LinearLayout.VERTICAL);
         root.addView(listBox);
         fillPeople(listBox, people, query);
-        root.addView(founderCredit());
+        TextView cloudLine = tv(cloudStatusText(), 13, MUTED, false);
+        cloudLine.setGravity(Gravity.CENTER);
+        cloudLine.setPadding(0, dp(14), 0, 0);
+        cloudLine.setOnClickListener(v -> showTools());
+        cloudStatusView = cloudLine;
+        root.addView(cloudLine);
 
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
@@ -321,9 +368,10 @@ public class MainActivity extends Activity {
 
         root.addView(header("Backup, restore & PDF",
                 "Save your register, bring it back, or download it as PDF"));
+        root.addView(accountCard());
         root.addView(backupCard());
         root.addView(pdfCard());
-        root.addView(founderCredit());
+        root.addView(aboutCard());
 
         setContentView(scroll(root));
     }
@@ -477,6 +525,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SIGN_IN) {
+            handleSignInResult(data);
+            return;
+        }
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (requestCode == REQ_BACKUP) writeBackup(uri);
@@ -581,7 +633,8 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void applyRestore(Backup.Data data) {
+    /** Applies a register (from backup file or cloud) to local SQLite. */
+    private void applyDataToDb(Backup.Data data) {
         Map<Long, Integer> indexByBackupId = new HashMap<>();
         List<Db.Person> people = new ArrayList<>();
         List<List<Db.Entry>> entriesPerPerson = new ArrayList<>();
@@ -605,12 +658,17 @@ public class MainActivity extends Activity {
             e.date = ed.date;
             entriesPerPerson.get(indexByBackupId.get(ed.personId)).add(e);
         }
+        db.replaceAll(people, entriesPerPerson);
+    }
+
+    private void applyRestore(Backup.Data data) {
         try {
-            db.replaceAll(people, entriesPerPerson);
+            applyDataToDb(data);
             if (onToolsPage) showTools();
             else showHome("");
             Toast.makeText(this, "Restored: " + data.people.size() + " people, "
                     + data.entries.size() + " entries", Toast.LENGTH_LONG).show();
+            if (cloudSync != null) cloudSync.onLocalChanged();
         } catch (Exception e) {
             backupError("Restore failed, so your register was left unchanged. "
                     + "Please try again.");
@@ -712,9 +770,11 @@ public class MainActivity extends Activity {
                     }
                     if (existing == null) {
                         long id = db.addPerson(n, note.getText().toString().trim());
+                        cloudSync.onLocalChanged();
                         showProfile(id);
                     } else {
                         db.updatePerson(existing.id, n, note.getText().toString().trim());
+                        cloudSync.onLocalChanged();
                         showProfile(existing.id);
                     }
                 })
@@ -788,6 +848,7 @@ public class MainActivity extends Activity {
                         + "with them. This cannot be undone.")
                 .setPositiveButton("Delete", (d, w) -> {
                     db.deletePerson(p.id);
+                    cloudSync.onLocalChanged();
                     showHome("");
                 })
                 .setNegativeButton("Cancel", null)
@@ -869,6 +930,7 @@ public class MainActivity extends Activity {
                                 .setMessage(summary)
                                 .setPositiveButton("Delete", (d2, w2) -> {
                                     db.deleteEntry(e.id);
+                                    cloudSync.onLocalChanged();
                                     showProfile(p.id);
                                 })
                                 .setNegativeButton("Cancel", null)
@@ -981,9 +1043,172 @@ public class MainActivity extends Activity {
                     e.date = dateIso[0];
                     if (existing == null) db.addEntry(e);
                     else db.updateEntry(e);
+                    cloudSync.onLocalChanged();
                     showProfile(p.id);
                 })
                 .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // ---------- Google login & cloud sync ----------
+
+    private String cloudStatusText() {
+        if (cloudSync == null) return "";
+        FirebaseUser user = cloudSync.currentUser();
+        if (user == null) {
+            return "☁ Not signed in — data only on this phone. Tap to save online ›";
+        }
+        String who = user.getEmail() != null ? user.getEmail() : "Google account";
+        switch (cloudSync.status()) {
+            case SAVING: return "☁ Saving online… (" + who + ")";
+            case OFFLINE: return "☁ Offline, will sync later (" + who + ")";
+            case CONFLICT: return "☁ Two registers found — tap to choose ›";
+            case ERROR: return "☁ Cloud problem — tap for details ›";
+            default: return "☁ Saved online ✓ (" + who + ")";
+        }
+    }
+
+    private LinearLayout accountCard() {
+        LinearLayout card = card();
+        card.addView(serif("Account & cloud", 18, EMERALD));
+        FirebaseUser user = cloudSync.currentUser();
+        if (user == null) {
+            TextView hint = tv("Log in with Google so your register is saved "
+                    + "online. Delete the app, reinstall, log in again — "
+                    + "your data comes back. Only you can see your register.",
+                    14, MUTED, false);
+            hint.setPadding(0, dp(4), 0, dp(10));
+            card.addView(hint);
+            Button signIn = primaryButton("Sign in with Google");
+            signIn.setOnClickListener(v -> startSignIn());
+            card.addView(signIn);
+        } else {
+            String name = user.getDisplayName();
+            String email = user.getEmail();
+            TextView who = tv((name != null && !name.isEmpty() ? name + "\n" : "")
+                    + (email != null ? email : "Signed in with Google"),
+                    15, INK, true);
+            who.setPadding(0, dp(4), 0, dp(6));
+            card.addView(who);
+            TextView status = tv(cloudStatusText(), 14, MUTED, false);
+            status.setPadding(0, 0, 0, dp(10));
+            cloudStatusView = status;
+            card.addView(status);
+
+            Button syncNow = primaryButton("Sync now");
+            syncNow.setOnClickListener(v -> cloudSync.syncNow());
+            card.addView(syncNow);
+            View gap = new View(this);
+            gap.setLayoutParams(new LinearLayout.LayoutParams(1, dp(10)));
+            card.addView(gap);
+            Button signOut = plainButton("Sign out");
+            signOut.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("Sign out?")
+                    .setMessage("Your register stays on this phone and stays "
+                            + "saved online in your Google account. It will "
+                            + "stop syncing until you log in again.")
+                    .setPositiveButton("Sign out", (d, w) -> doSignOut())
+                    .setNegativeButton("Cancel", null)
+                    .show());
+            card.addView(signOut);
+        }
+        return card;
+    }
+
+    private GoogleSignInClient googleClient() {
+        GoogleSignInOptions.Builder builder = new GoogleSignInOptions
+                .Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                .requestEmail();
+        // default_web_client_id is generated by the google-services
+        // plugin only after the app SHA-1 is added in Firebase and
+        // google-services.json is re-downloaded. Look it up by name so
+        // the app still builds/runs before that step; sign-in then
+        // shows the friendly error until setup is completed.
+        int webClientId = getResources().getIdentifier(
+                "default_web_client_id", "string", getPackageName());
+        if (webClientId != 0) {
+            builder.requestIdToken(getString(webClientId));
+        }
+        return GoogleSignIn.getClient(this, builder.build());
+    }
+
+    private void startSignIn() {
+        try {
+            startActivityForResult(googleClient().getSignInIntent(), REQ_SIGN_IN);
+        } catch (Exception e) {
+            signInError();
+        }
+    }
+
+    private void handleSignInResult(Intent data) {
+        try {
+            Task<GoogleSignInAccount> task =
+                    GoogleSignIn.getSignedInAccountFromIntent(data);
+            GoogleSignInAccount account = task.getResult(ApiException.class);
+            if (account == null || account.getIdToken() == null) {
+                signInError();
+                return;
+            }
+            AuthCredential credential =
+                    GoogleAuthProvider.getCredential(account.getIdToken(), null);
+            FirebaseAuth.getInstance().signInWithCredential(credential)
+                    .addOnSuccessListener(result -> {
+                        Toast.makeText(this, "Signed in — checking your "
+                                + "saved register…", Toast.LENGTH_LONG).show();
+                        if (onToolsPage) showTools();
+                        cloudSync.syncNow();
+                    })
+                    .addOnFailureListener(e -> signInError());
+        } catch (Exception e) {
+            signInError();
+        }
+    }
+
+    private void signInError() {
+        new AlertDialog.Builder(this)
+                .setTitle("Sign-in did not work")
+                .setMessage("Please check your internet and try again. "
+                        + "Your register on this phone is safe either way.")
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private void doSignOut() {
+        cloudSync.signOutFirebase();
+        try {
+            googleClient().signOut().addOnCompleteListener(task -> {
+                if (onToolsPage) showTools();
+                else showHome("");
+            });
+        } catch (Exception e) {
+            if (onToolsPage) showTools();
+            else showHome("");
+        }
+    }
+
+    private void showConflictDialog(Backup.Data cloudData, long cloudUpdatedAt) {
+        Backup.Data local = currentBackupData();
+        String when = cloudUpdatedAt > 0
+                ? "\nSaved online: " + new SimpleDateFormat(
+                        "d MMM yyyy, h:mm a", Locale.ENGLISH)
+                        .format(new java.util.Date(cloudUpdatedAt))
+                : "";
+        String message = "Two different registers were found.\n\n"
+                + "This phone: " + local.people.size() + " people, "
+                + local.entries.size() + " entries.\n"
+                + "Saved online: " + cloudData.people.size() + " people, "
+                + cloudData.entries.size() + " entries." + when + "\n\n"
+                + "Which one should be kept? The other one will be replaced. "
+                + "Tip: tap Cancel and take a Backup file first if unsure.";
+        new AlertDialog.Builder(this)
+                .setTitle("Which register to keep?")
+                .setMessage(message)
+                .setPositiveButton("Keep this phone",
+                        (d, w) -> cloudSync.resolveConflict(true))
+                .setNegativeButton("Download saved",
+                        (d, w) -> cloudSync.resolveConflict(false))
+                .setNeutralButton("Cancel", (d, w) -> cloudSync.dismissConflict())
+                .setCancelable(false)
                 .show();
     }
 

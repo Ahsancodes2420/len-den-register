@@ -1,4 +1,19 @@
-# Len-Den Register
+<div align="center">
+
+# 📒 Len-Den Register
+
+### Kashmiri Mubarak hisaab, person by person
+
+![Android](https://img.shields.io/badge/Android-7.0%2B-0B3D2E?style=for-the-badge&logo=android&logoColor=white)
+![Java](https://img.shields.io/badge/Java-0B3D2E?style=for-the-badge&logo=openjdk&logoColor=white)
+![Offline](https://img.shields.io/badge/Works-offline-C9A227?style=for-the-badge)
+![No account](https://img.shields.io/badge/No-account%20needed-C9A227?style=for-the-badge)
+
+**[⬇️ Download Len-Den-Register.apk](https://github.com/Ahsancodes2420/len-den-register/releases/latest/download/Len-Den-Register.apk)**
+
+</div>
+
+---
 
 A Kashmiri len-den register Android app by **Ahsan Javaid Ganaie** —
 FYIMP Data Science & AI, University of Kashmir.

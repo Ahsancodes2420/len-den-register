@@ -133,25 +133,66 @@ public class Db extends SQLiteOpenHelper {
         return v;
     }
 
+    /** Every entry in the register, oldest first per person. Used for backup. */
+    public List<Entry> allEntries() {
+        List<Entry> out = new ArrayList<>();
+        Cursor c = getReadableDatabase().query("entries", null, null, null, null, null,
+                "person_id ASC, entry_date ASC, id ASC");
+        while (c.moveToNext()) out.add(readEntry(c));
+        c.close();
+        return out;
+    }
+
+    /**
+     * Replaces the whole register in one transaction (used by restore).
+     * entriesPerPerson.get(i) holds the entries for people.get(i); the
+     * personId on those entries is ignored and set to the new row id.
+     * If anything fails, the old register is left untouched.
+     */
+    public void replaceAll(List<Person> people, List<List<Entry>> entriesPerPerson) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("entries", null, null);
+            db.delete("people", null, null);
+            for (int i = 0; i < people.size(); i++) {
+                Person p = people.get(i);
+                ContentValues v = new ContentValues();
+                v.put("name", p.name);
+                v.put("note", p.note == null ? "" : p.note);
+                long newId = db.insertOrThrow("people", null, v);
+                for (Entry e : entriesPerPerson.get(i)) {
+                    e.personId = newId;
+                    db.insertOrThrow("entries", null, values(e));
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private Entry readEntry(Cursor c) {
+        Entry e = new Entry();
+        e.id = c.getLong(c.getColumnIndexOrThrow("id"));
+        e.personId = c.getLong(c.getColumnIndexOrThrow("person_id"));
+        e.direction = c.getString(c.getColumnIndexOrThrow("direction"));
+        e.amountPaise = c.getLong(c.getColumnIndexOrThrow("amount_paise"));
+        e.roti = c.getString(c.getColumnIndexOrThrow("roti"));
+        e.tram = c.getString(c.getColumnIndexOrThrow("tram"));
+        e.otherGift = c.getString(c.getColumnIndexOrThrow("other_gift"));
+        e.occasion = c.getString(c.getColumnIndexOrThrow("occasion"));
+        e.reason = c.getString(c.getColumnIndexOrThrow("reason"));
+        e.date = c.getString(c.getColumnIndexOrThrow("entry_date"));
+        return e;
+    }
+
     public List<Entry> entriesFor(long personId) {
         List<Entry> out = new ArrayList<>();
         Cursor c = getReadableDatabase().query("entries", null, "person_id=?",
                 new String[]{String.valueOf(personId)}, null, null,
                 "entry_date DESC, id DESC");
-        while (c.moveToNext()) {
-            Entry e = new Entry();
-            e.id = c.getLong(c.getColumnIndexOrThrow("id"));
-            e.personId = c.getLong(c.getColumnIndexOrThrow("person_id"));
-            e.direction = c.getString(c.getColumnIndexOrThrow("direction"));
-            e.amountPaise = c.getLong(c.getColumnIndexOrThrow("amount_paise"));
-            e.roti = c.getString(c.getColumnIndexOrThrow("roti"));
-            e.tram = c.getString(c.getColumnIndexOrThrow("tram"));
-            e.otherGift = c.getString(c.getColumnIndexOrThrow("other_gift"));
-            e.occasion = c.getString(c.getColumnIndexOrThrow("occasion"));
-            e.reason = c.getString(c.getColumnIndexOrThrow("reason"));
-            e.date = c.getString(c.getColumnIndexOrThrow("entry_date"));
-            out.add(e);
-        }
+        while (c.moveToNext()) out.add(readEntry(c));
         c.close();
         return out;
     }

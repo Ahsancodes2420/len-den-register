@@ -42,7 +42,21 @@ phone. No account, no internet, no permissions.
   entries allowed
 - Still-to-return balance per person, "Barabar" when settled
 - Search people, edit/delete entries, delete person with confirmation
+- **Backup & restore, no login** — save your whole register as one
+  `len-den-backup-YYYY-MM-DD.json` file (Files, Google Drive, WhatsApp…)
+  and restore it on a new phone. Restore checks the file first and asks
+  before replacing your current register
+- **PDF download** — whole register, or one person from their profile,
+  as `len-den-register-YYYY-MM-DD.pdf` / `len-den-<person>-YYYY-MM-DD.pdf`.
+  Emerald-and-gold formatted pages with per-person totals and the
+  Date | Occasion | Money | Roti | Tram | Other gift | Reason table
+  (+ received / − given). PDF is for viewing, printing and sharing;
+  the JSON backup is the file used for Restore
 - Data saved locally on the phone (SQLite), starts completely empty
+
+## Version
+
+1.1 (versionCode 2) — adds backup/restore and PDF download.
 
 ## Build
 

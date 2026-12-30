@@ -1,0 +1,637 @@
+package com.ahsanjavaid.lendenregister;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DatePickerDialog;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.TableLayout;
+import android.widget.TableRow;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Kashmiri Len-Den Register.
+ * People-only structure: open a person, record Mubarak money, roti, tram and
+ * other gifts given/received, with occasion, reason and date.
+ * All data stays on this phone. Starts completely empty.
+ */
+public class MainActivity extends Activity {
+
+    private static final int EMERALD = Color.parseColor("#0B3D2E");
+    private static final int EMERALD_LIGHT = Color.parseColor("#0E5A43");
+    private static final int GOLD = Color.parseColor("#C9A227");
+    private static final int CREAM = Color.parseColor("#FAF6EC");
+    private static final int INK = Color.parseColor("#1C2420");
+    private static final int MUTED = Color.parseColor("#6B756E");
+    private static final int CARD = Color.WHITE;
+    private static final int LINE = Color.parseColor("#E7DFC8");
+
+    private Db db;
+    private long openPersonId = -1;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        db = new Db(this);
+        showHome("");
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (openPersonId != -1) showHome("");
+        else super.onBackPressed();
+    }
+
+    // ---------- formatting helpers ----------
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    /** ₹ with Indian digit grouping, e.g. ₹1,00,000. Paise shown only if non-zero. */
+    static String rupees(long paise) {
+        long rupees = paise / 100;
+        long rem = Math.abs(paise % 100);
+        String s = String.valueOf(Math.abs(rupees));
+        StringBuilder out = new StringBuilder();
+        int n = s.length();
+        for (int i = 0; i < n; i++) {
+            if (i > 0 && (n - i) % 2 == 1 && n - i >= 3) out.append(',');
+            out.append(s.charAt(i));
+        }
+        String base = "₹" + out;
+        if (rem != 0) base += "." + (rem < 10 ? "0" : "") + rem;
+        return paise < 0 ? "-" + base : base;
+    }
+
+    private String prettyDate(String iso) {
+        try {
+            SimpleDateFormat in = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            SimpleDateFormat out = new SimpleDateFormat("d MMM yyyy", Locale.ENGLISH);
+            return out.format(in.parse(iso));
+        } catch (Exception e) {
+            return iso;
+        }
+    }
+
+    private String today() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                .format(Calendar.getInstance().getTime());
+    }
+
+    private String orDash(String s) {
+        return s == null || s.trim().isEmpty() ? "—" : s.trim();
+    }
+
+    // ---------- view helpers ----------
+
+    private TextView tv(String text, float size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        return t;
+    }
+
+    private TextView serif(String text, float size, int color) {
+        TextView t = tv(text, size, color, true);
+        t.setTypeface(Typeface.create("serif", Typeface.BOLD));
+        return t;
+    }
+
+    private LinearLayout column(int pad) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(pad), dp(pad), dp(pad), dp(pad));
+        return l;
+    }
+
+    private GradientDrawable rounded(int fill, int radius, int stroke) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(dp(radius));
+        if (stroke != 0) g.setStroke(dp(1), stroke);
+        return g;
+    }
+
+    private LinearLayout card() {
+        LinearLayout l = column(16);
+        l.setBackground(rounded(CARD, 16, LINE));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        l.setLayoutParams(lp);
+        l.setElevation(dp(2));
+        return l;
+    }
+
+    private Button primaryButton(String text) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(16);
+        b.setAllCaps(false);
+        b.setBackground(rounded(EMERALD_LIGHT, 14, 0));
+        b.setPadding(dp(16), dp(12), dp(16), dp(12));
+        return b;
+    }
+
+    private Button goldButton(String text) {
+        Button b = primaryButton(text);
+        b.setTextColor(EMERALD);
+        b.setBackground(rounded(GOLD, 14, 0));
+        return b;
+    }
+
+    private Button plainButton(String text) {
+        Button b = primaryButton(text);
+        b.setTextColor(EMERALD);
+        b.setBackground(rounded(CREAM, 14, GOLD));
+        return b;
+    }
+
+    private EditText input(String hint, int inputType) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setInputType(inputType);
+        e.setTextSize(16);
+        e.setTextColor(INK);
+        e.setBackground(rounded(Color.WHITE, 10, LINE));
+        e.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(10);
+        e.setLayoutParams(lp);
+        return e;
+    }
+
+    private TextView label(String text) {
+        TextView t = tv(text, 13, MUTED, true);
+        t.setPadding(0, dp(6), 0, dp(4));
+        return t;
+    }
+
+    private ScrollView scroll(View content) {
+        ScrollView s = new ScrollView(this);
+        s.setBackgroundColor(CREAM);
+        s.addView(content);
+        return s;
+    }
+
+    private LinearLayout header(String title, String subtitle) {
+        LinearLayout h = column(20);
+        GradientDrawable g = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{EMERALD, EMERALD_LIGHT});
+        g.setCornerRadius(dp(20));
+        h.setBackground(g);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(14);
+        h.setLayoutParams(lp);
+        h.addView(serif(title, 26, Color.WHITE));
+        if (subtitle != null) {
+            TextView sub = tv(subtitle, 14, Color.parseColor("#D9E8DF"), false);
+            sub.setPadding(0, dp(4), 0, 0);
+            h.addView(sub);
+        }
+        return h;
+    }
+
+    // ---------- home: people list + overall hisaab ----------
+
+    private void showHome(String query) {
+        openPersonId = -1;
+        LinearLayout root = column(16);
+        root.addView(header("Len-Den Register",
+                "Mubarak money, roti, tram — who gave, who to return to"));
+
+        List<Db.Person> people = db.listPeople();
+        long received = 0, given = 0;
+        for (Db.Person p : people) { received += p.receivedPaise; given += p.givenPaise; }
+        long toReturn = received - given;
+
+        LinearLayout hisaab = card();
+        hisaab.addView(serif("Your hisaab", 18, EMERALD));
+        hisaab.addView(statRow("Mubarak received", rupees(received), EMERALD_LIGHT));
+        hisaab.addView(statRow("You gave", rupees(given), INK));
+        hisaab.addView(statRow(toReturn >= 0 ? "Still to return" : "Given extra",
+                rupees(Math.abs(toReturn)), GOLD == 0 ? INK : Color.parseColor("#8A6D00")));
+        root.addView(hisaab);
+
+        EditText search = input("Search people…", InputType.TYPE_CLASS_TEXT);
+        search.setText(query);
+        search.setSelection(query.length());
+        root.addView(search);
+
+        Button add = goldButton("+  Add person");
+        add.setOnClickListener(v -> personDialog(null));
+        root.addView(add);
+        View spacer = new View(this);
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(1, dp(14)));
+        root.addView(spacer);
+
+        LinearLayout listBox = new LinearLayout(this);
+        listBox.setOrientation(LinearLayout.VERTICAL);
+        root.addView(listBox);
+        fillPeople(listBox, people, query);
+
+        search.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+                fillPeople(listBox, db.listPeople(), s.toString());
+            }
+            public void afterTextChanged(Editable s) { }
+        });
+
+        setContentView(scroll(root));
+    }
+
+    private LinearLayout statRow(String name, String value, int valueColor) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(6), 0, dp(6));
+        TextView n = tv(name, 15, MUTED, false);
+        n.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(n);
+        row.addView(tv(value, 17, valueColor, true));
+        return row;
+    }
+
+    private void fillPeople(LinearLayout box, List<Db.Person> people, String query) {
+        box.removeAllViews();
+        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        int shown = 0;
+        for (Db.Person p : people) {
+            if (!q.isEmpty() && !p.name.toLowerCase(Locale.ROOT).contains(q)
+                    && !p.note.toLowerCase(Locale.ROOT).contains(q)) continue;
+            shown++;
+            LinearLayout c = card();
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            TextView name = serif(p.name, 19, EMERALD);
+            name.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            top.addView(name);
+            long bal = p.toReturnPaise();
+            TextView badge = tv(bal > 0 ? "Return " + rupees(bal)
+                            : bal < 0 ? "Given extra " + rupees(-bal) : "Barabar",
+                    13, bal == 0 ? EMERALD_LIGHT : Color.parseColor("#8A6D00"), true);
+            badge.setBackground(rounded(CREAM, 10, GOLD));
+            badge.setPadding(dp(10), dp(4), dp(10), dp(4));
+            top.addView(badge);
+            c.addView(top);
+            if (!p.note.trim().isEmpty()) {
+                TextView note = tv(p.note.trim(), 14, MUTED, false);
+                note.setPadding(0, dp(2), 0, 0);
+                c.addView(note);
+            }
+            TextView totals = tv("They gave " + rupees(p.receivedPaise)
+                    + "  ·  You gave " + rupees(p.givenPaise), 14, INK, false);
+            totals.setPadding(0, dp(8), 0, 0);
+            c.addView(totals);
+            c.setOnClickListener(v -> showProfile(p.id));
+            box.addView(c);
+        }
+        if (shown == 0) {
+            LinearLayout empty = card();
+            empty.addView(serif(people.isEmpty() ? "No one here yet" : "No match", 18, EMERALD));
+            TextView hint = tv(people.isEmpty()
+                    ? "Tap “Add person”, then open their profile whenever they come. "
+                    + "Each entry records the columns of your register:\n\n"
+                    + "Date | Occasion | Money | Roti | Tram | Other gift | Reason"
+                    : "Try a different search.", 15, MUTED, false);
+            hint.setPadding(0, dp(6), 0, 0);
+            empty.addView(hint);
+            box.addView(empty);
+        }
+    }
+
+    private void personDialog(Db.Person existing) {
+        LinearLayout form = column(20);
+        EditText name = input("Name", InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        EditText note = input("Note — relation / village (optional)",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        if (existing != null) {
+            name.setText(existing.name);
+            note.setText(existing.note);
+        }
+        form.addView(label("Name"));
+        form.addView(name);
+        form.addView(label("Note (optional)"));
+        form.addView(note);
+
+        new AlertDialog.Builder(this)
+                .setTitle(existing == null ? "Add person" : "Edit person")
+                .setView(form)
+                .setPositiveButton("Save", (d, w) -> {
+                    String n = name.getText().toString().trim();
+                    if (n.isEmpty()) {
+                        Toast.makeText(this, "Please write a name", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (existing == null) {
+                        long id = db.addPerson(n, note.getText().toString().trim());
+                        showProfile(id);
+                    } else {
+                        db.updatePerson(existing.id, n, note.getText().toString().trim());
+                        showProfile(existing.id);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    // ---------- person profile with register table ----------
+
+    private void showProfile(long personId) {
+        Db.Person p = db.getPerson(personId);
+        if (p == null) { showHome(""); return; }
+        openPersonId = personId;
+
+        LinearLayout root = column(16);
+        Button back = plainButton("‹  People");
+        back.setOnClickListener(v -> showHome(""));
+        root.addView(back);
+        View sp = new View(this);
+        sp.setLayoutParams(new LinearLayout.LayoutParams(1, dp(12)));
+        root.addView(sp);
+
+        String sub = p.note.trim().isEmpty() ? "Len-den profile" : p.note.trim();
+        root.addView(header(p.name, sub));
+
+        LinearLayout totals = card();
+        totals.addView(statRow("They gave you", rupees(p.receivedPaise), EMERALD_LIGHT));
+        totals.addView(statRow("You gave them", rupees(p.givenPaise), INK));
+        long bal = p.toReturnPaise();
+        totals.addView(statRow(bal > 0 ? "Still to return" : bal < 0 ? "Given extra" : "Balance",
+                bal == 0 ? "Barabar" : rupees(Math.abs(bal)),
+                Color.parseColor("#8A6D00")));
+        root.addView(totals);
+
+        Button add = goldButton("+  Add money / roti / tram");
+        add.setOnClickListener(v -> entryDialog(p, null));
+        root.addView(add);
+        View sp2 = new View(this);
+        sp2.setLayoutParams(new LinearLayout.LayoutParams(1, dp(14)));
+        root.addView(sp2);
+
+        root.addView(serif("Register", 18, EMERALD));
+        TextView tapHint = tv("Tap a row to edit or delete it. Scroll sideways for all columns.",
+                13, MUTED, false);
+        tapHint.setPadding(0, dp(2), 0, dp(8));
+        root.addView(tapHint);
+        root.addView(registerTable(p));
+
+        View sp3 = new View(this);
+        sp3.setLayoutParams(new LinearLayout.LayoutParams(1, dp(16)));
+        root.addView(sp3);
+
+        Button editPerson = plainButton("Edit person");
+        editPerson.setOnClickListener(v -> personDialog(p));
+        root.addView(editPerson);
+        View sp4 = new View(this);
+        sp4.setLayoutParams(new LinearLayout.LayoutParams(1, dp(10)));
+        root.addView(sp4);
+        Button deletePerson = plainButton("Delete person");
+        deletePerson.setTextColor(Color.parseColor("#B3261E"));
+        deletePerson.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("Delete " + p.name + "?")
+                .setMessage("This deletes the person and every len-den entry recorded "
+                        + "with them. This cannot be undone.")
+                .setPositiveButton("Delete", (d, w) -> {
+                    db.deletePerson(p.id);
+                    showHome("");
+                })
+                .setNegativeButton("Cancel", null)
+                .show());
+        root.addView(deletePerson);
+
+        setContentView(scroll(root));
+    }
+
+    /** Headed register table: Date | Occasion | Money | Roti | Tram | Other gift | Reason */
+    private View registerTable(Db.Person p) {
+        List<Db.Entry> entries = db.entriesFor(p.id);
+        TableLayout table = new TableLayout(this);
+        table.setBackground(rounded(CARD, 14, LINE));
+        table.setPadding(dp(4), dp(4), dp(4), dp(4));
+
+        String[] heads = {"Date", "Occasion", "Money", "Roti", "Tram", "Other gift", "Reason"};
+        TableRow head = new TableRow(this);
+        head.setBackgroundColor(EMERALD);
+        for (String h : heads) head.addView(cell(h, Color.WHITE, true, 92));
+        table.addView(head);
+
+        if (entries.isEmpty()) {
+            TableRow row = new TableRow(this);
+            TextView c = cell("No entries yet — tap “Add money / roti / tram” above.",
+                    MUTED, false, 320);
+            row.addView(c);
+            table.addView(row);
+        }
+
+        int i = 0;
+        for (Db.Entry e : entries) {
+            TableRow row = new TableRow(this);
+            if (i % 2 == 1) row.setBackgroundColor(CREAM);
+            boolean received = "received".equals(e.direction);
+            String money = e.amountPaise == 0 ? "—"
+                    : (received ? "+" : "−") + rupees(e.amountPaise);
+            row.addView(cell(prettyDate(e.date), INK, false, 92));
+            row.addView(cell(orDash(e.occasion), INK, false, 104));
+            row.addView(cell(money, received ? EMERALD_LIGHT
+                    : Color.parseColor("#8A6D00"), true, 92));
+            row.addView(cell(orDash(e.roti), INK, false, 72));
+            row.addView(cell(orDash(e.tram), INK, false, 72));
+            row.addView(cell(orDash(e.otherGift), INK, false, 104));
+            row.addView(cell(orDash(e.reason), INK, false, 140));
+            row.setOnClickListener(v -> entryActions(p, e));
+            table.addView(row);
+            i++;
+        }
+
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(true);
+        hs.addView(table);
+        return hs;
+    }
+
+    private TextView cell(String text, int color, boolean bold, int minWidthDp) {
+        TextView t = tv(text, 14, color, bold);
+        t.setMinWidth(dp(minWidthDp));
+        t.setPadding(dp(10), dp(9), dp(10), dp(9));
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        return t;
+    }
+
+    private void entryActions(Db.Person p, Db.Entry e) {
+        boolean received = "received".equals(e.direction);
+        String summary = prettyDate(e.date) + " · "
+                + (received ? "They gave you " : "You gave them ")
+                + (e.amountPaise == 0 ? "" : rupees(e.amountPaise))
+                + (e.occasion.trim().isEmpty() ? "" : " · " + e.occasion.trim());
+        new AlertDialog.Builder(this)
+                .setTitle(summary)
+                .setItems(new CharSequence[]{"Edit entry", "Delete entry"}, (d, which) -> {
+                    if (which == 0) {
+                        entryDialog(p, e);
+                    } else {
+                        new AlertDialog.Builder(this)
+                                .setTitle("Delete this entry?")
+                                .setMessage(summary)
+                                .setPositiveButton("Delete", (d2, w2) -> {
+                                    db.deleteEntry(e.id);
+                                    showProfile(p.id);
+                                })
+                                .setNegativeButton("Cancel", null)
+                                .show();
+                    }
+                })
+                .show();
+    }
+
+    // ---------- add / edit entry ----------
+
+    private void entryDialog(Db.Person p, Db.Entry existing) {
+        LinearLayout form = column(20);
+
+        RadioGroup direction = new RadioGroup(this);
+        direction.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton theyGave = new RadioButton(this);
+        theyGave.setText("They gave me");
+        theyGave.setTextSize(15);
+        RadioButton iGave = new RadioButton(this);
+        iGave.setText("I gave them");
+        iGave.setTextSize(15);
+        direction.addView(theyGave);
+        direction.addView(iGave);
+        boolean received = existing == null || "received".equals(existing.direction);
+        theyGave.setChecked(received);
+        iGave.setChecked(!received);
+        form.addView(label("Direction"));
+        form.addView(direction);
+
+        EditText money = input("Money ₹ (can be 0 for roti/tram only)",
+                InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        EditText roti = input("Roti — e.g. 4 roti", InputType.TYPE_CLASS_TEXT);
+        EditText tram = input("Tram — e.g. 1 tram", InputType.TYPE_CLASS_TEXT);
+        EditText other = input("Other gift — e.g. bakery box, suit",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText occasion = input("Occasion — e.g. Passed 12th, Eid, wedding",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        EditText reason = input("Reason — e.g. Mubarak",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+
+        final String[] dateIso = {existing != null ? existing.date : today()};
+        Button dateBtn = plainButton("Date: " + prettyDate(dateIso[0]));
+        dateBtn.setOnClickListener(v -> {
+            String[] parts = dateIso[0].split("-");
+            int y = Integer.parseInt(parts[0]);
+            int m = Integer.parseInt(parts[1]) - 1;
+            int d = Integer.parseInt(parts[2]);
+            new DatePickerDialog(this, (view, yy, mm, dd) -> {
+                dateIso[0] = String.format(Locale.US, "%04d-%02d-%02d", yy, mm + 1, dd);
+                dateBtn.setText("Date: " + prettyDate(dateIso[0]));
+            }, y, m, d).show();
+        });
+
+        if (existing != null) {
+            if (existing.amountPaise > 0) {
+                long r = existing.amountPaise / 100;
+                long rem = existing.amountPaise % 100;
+                money.setText(rem == 0 ? String.valueOf(r)
+                        : r + "." + (rem < 10 ? "0" : "") + rem);
+            }
+            roti.setText(existing.roti);
+            tram.setText(existing.tram);
+            other.setText(existing.otherGift);
+            occasion.setText(existing.occasion);
+            reason.setText(existing.reason);
+        }
+
+        form.addView(label("Money ₹"));
+        form.addView(money);
+        form.addView(label("Roti"));
+        form.addView(roti);
+        form.addView(label("Tram"));
+        form.addView(tram);
+        form.addView(label("Other gift"));
+        form.addView(other);
+        form.addView(label("Occasion"));
+        form.addView(occasion);
+        form.addView(label("Reason"));
+        form.addView(reason);
+        form.addView(label("Date"));
+        form.addView(dateBtn);
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(form);
+
+        new AlertDialog.Builder(this)
+                .setTitle(existing == null ? "Add entry — " + p.name : "Edit entry")
+                .setView(sv)
+                .setPositiveButton("Save", (d, w) -> {
+                    long paise = parsePaise(money.getText().toString());
+                    String rotiT = roti.getText().toString().trim();
+                    String tramT = tram.getText().toString().trim();
+                    String otherT = other.getText().toString().trim();
+                    if (paise <= 0 && rotiT.isEmpty() && tramT.isEmpty() && otherT.isEmpty()) {
+                        Toast.makeText(this,
+                                "Add money, roti, tram or a gift first",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    Db.Entry e = existing != null ? existing : new Db.Entry();
+                    e.personId = p.id;
+                    e.direction = theyGave.isChecked() ? "received" : "given";
+                    e.amountPaise = Math.max(paise, 0);
+                    e.roti = rotiT;
+                    e.tram = tramT;
+                    e.otherGift = otherT;
+                    e.occasion = occasion.getText().toString().trim();
+                    e.reason = reason.getText().toString().trim();
+                    e.date = dateIso[0];
+                    if (existing == null) db.addEntry(e);
+                    else db.updateEntry(e);
+                    showProfile(p.id);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private long parsePaise(String s) {
+        try {
+            s = s.trim().replace(",", "").replace("₹", "");
+            if (s.isEmpty()) return 0;
+            double v = Double.parseDouble(s);
+            return Math.round(v * 100);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+}

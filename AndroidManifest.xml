@@ -1,17 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.ahsanjavaid.lendenregister"
-    android:versionCode="4"
-    android:versionName="1.3">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
-
-    <!-- No permissions at all: no internet, no account. Data stays on the phone. -->
+    <!-- Internet is needed for Google login and cloud sync (v2.0).
+         The register still works fully offline; sync happens when online. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:label="Len-Den Register"
-        android:icon="@drawable/ic_launcher"
-        android:roundIcon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity

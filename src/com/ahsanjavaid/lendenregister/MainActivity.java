@@ -3,6 +3,9 @@ package com.ahsanjavaid.lendenregister;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -25,10 +28,17 @@ import android.widget.TableRow;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Kashmiri Len-Den Register.
@@ -46,6 +56,13 @@ public class MainActivity extends Activity {
     private static final int MUTED = Color.parseColor("#6B756E");
     private static final int CARD = Color.WHITE;
     private static final int LINE = Color.parseColor("#E7DFC8");
+
+    private static final int REQ_BACKUP = 41;
+    private static final int REQ_RESTORE = 42;
+    private static final int REQ_PDF_ALL = 43;
+    private static final int REQ_PDF_PERSON = 44;
+
+    private long pdfPersonId = -1;
 
     private Db db;
     private long openPersonId = -1;
@@ -240,6 +257,7 @@ public class MainActivity extends Activity {
         hisaab.addView(statRow(toReturn >= 0 ? "Still to return" : "Given extra",
                 rupees(Math.abs(toReturn)), GOLD == 0 ? INK : Color.parseColor("#8A6D00")));
         root.addView(hisaab);
+        root.addView(backupCard());
 
         EditText search = input("Search people…", InputType.TYPE_CLASS_TEXT);
         search.setText(query);
@@ -267,6 +285,274 @@ public class MainActivity extends Activity {
         });
 
         setContentView(scroll(root));
+    }
+
+    // ---------- backup & restore (one JSON file, no login) ----------
+
+    private LinearLayout backupCard() {
+        LinearLayout card = card();
+        card.addView(serif("Backup & restore", 18, EMERALD));
+        TextView hint = tv("Save your whole register as one file — keep it in Files, "
+                + "Google Drive, or send it to yourself on WhatsApp. On a new phone, "
+                + "install the app and tap Restore. No account needed.",
+                14, MUTED, false);
+        hint.setPadding(0, dp(4), 0, dp(10));
+        card.addView(hint);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button backup = primaryButton("⬇  Backup");
+        backup.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        backup.setOnClickListener(v -> startBackup());
+        row.addView(backup);
+        View gap = new View(this);
+        gap.setLayoutParams(new LinearLayout.LayoutParams(dp(10), 1));
+        row.addView(gap);
+        Button restore = plainButton("⬆  Restore");
+        restore.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        restore.setOnClickListener(v -> startRestore());
+        row.addView(restore);
+        card.addView(row);
+
+        View gap2 = new View(this);
+        gap2.setLayoutParams(new LinearLayout.LayoutParams(1, dp(10)));
+        card.addView(gap2);
+        Button pdf = plainButton("Download PDF — whole register");
+        pdf.setOnClickListener(v -> startPdfExport(-1, null));
+        card.addView(pdf);
+        TextView pdfHint = tv("PDF is for viewing, printing and sharing. To move your "
+                + "register to a new phone, use Backup + Restore above.", 13, MUTED, false);
+        pdfHint.setPadding(0, dp(8), 0, 0);
+        card.addView(pdfHint);
+        return card;
+    }
+
+    /** personId -1 exports the whole register; otherwise just that person. */
+    private void startPdfExport(long personId, String personName) {
+        if (db.listPeople().isEmpty()) {
+            Toast.makeText(this, "Nothing to download yet — add a person first",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        pdfPersonId = personId;
+        String fileName = personId == -1
+                ? "len-den-register-" + today() + ".pdf"
+                : "len-den-" + PdfExport.fileNamePart(personName) + "-" + today() + ".pdf";
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/pdf");
+        intent.putExtra(Intent.EXTRA_TITLE, fileName);
+        try {
+            startActivityForResult(intent, personId == -1 ? REQ_PDF_ALL : REQ_PDF_PERSON);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No app found to save the PDF file",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void writePdf(Uri uri, long personId) {
+        Backup.Data all = currentBackupData();
+        Backup.Data data = personId == -1 ? all : PdfExport.forPerson(all, personId);
+        String subtitle = personId == -1 ? "Whole register"
+                : data.people.isEmpty() ? "Len-den profile" : data.people.get(0).name;
+        try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+            if (out == null) throw new IllegalStateException("no output stream");
+            out.write(PdfExport.generate(data, subtitle));
+            out.flush();
+            Toast.makeText(this, "PDF saved: " + data.entries.size()
+                    + " entries — share or print it anywhere", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            new AlertDialog.Builder(this)
+                    .setTitle("PDF could not be saved")
+                    .setMessage("Please try again and choose a place like Downloads "
+                            + "or Google Drive.")
+                    .setPositiveButton("OK", null)
+                    .show();
+        }
+    }
+
+    private void startBackup() {
+        if (db.listPeople().isEmpty()) {
+            Toast.makeText(this, "Nothing to back up yet — add a person first",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "len-den-backup-" + today() + ".json");
+        try {
+            startActivityForResult(intent, REQ_BACKUP);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No app found to save the backup file",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void startRestore() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        // Backups arriving via WhatsApp/Drive can carry odd MIME types;
+        // the file contents are validated after picking, so allow any file.
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQ_RESTORE);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No app found to pick the backup file",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (requestCode == REQ_BACKUP) writeBackup(uri);
+        else if (requestCode == REQ_RESTORE) readBackup(uri);
+        else if (requestCode == REQ_PDF_ALL) writePdf(uri, -1);
+        else if (requestCode == REQ_PDF_PERSON) writePdf(uri, pdfPersonId);
+    }
+
+    private Backup.Data currentBackupData() {
+        Backup.Data data = new Backup.Data();
+        data.exportedAt = today();
+        for (Db.Person p : db.listPeople()) {
+            Backup.PersonData pd = new Backup.PersonData();
+            pd.id = p.id;
+            pd.name = p.name;
+            pd.note = p.note;
+            data.people.add(pd);
+        }
+        for (Db.Entry e : db.allEntries()) {
+            Backup.EntryData ed = new Backup.EntryData();
+            ed.personId = e.personId;
+            ed.direction = e.direction;
+            ed.amountPaise = e.amountPaise;
+            ed.roti = e.roti;
+            ed.tram = e.tram;
+            ed.otherGift = e.otherGift;
+            ed.occasion = e.occasion;
+            ed.reason = e.reason;
+            ed.date = e.date;
+            data.entries.add(ed);
+        }
+        return data;
+    }
+
+    private void writeBackup(Uri uri) {
+        Backup.Data data = currentBackupData();
+        try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+            if (out == null) throw new IllegalStateException("no output stream");
+            out.write(Backup.toJson(data).getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            Toast.makeText(this, "Backup saved: " + data.people.size() + " people, "
+                    + data.entries.size() + " entries", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Backup could not be saved")
+                    .setMessage("Please try again and choose a place like Downloads "
+                            + "or Google Drive.")
+                    .setPositiveButton("OK", null)
+                    .show();
+        }
+    }
+
+    private void readBackup(Uri uri) {
+        String text;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IllegalStateException("no input stream");
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int read;
+            while ((read = in.read(chunk)) != -1) {
+                buffer.write(chunk, 0, read);
+                if (buffer.size() > 10 * 1024 * 1024) {
+                    throw new IllegalStateException("file too large");
+                }
+            }
+            text = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            backupError("That file could not be opened. Please choose the .json file "
+                    + "saved by the Backup button.");
+            return;
+        }
+
+        final Backup.Data data;
+        try {
+            data = Backup.parse(text);
+        } catch (Backup.BackupException e) {
+            backupError(e.getMessage());
+            return;
+        }
+
+        int currentPeople = db.listPeople().size();
+        int currentEntries = db.allEntries().size();
+        String when = data.exportedAt.isEmpty() ? ""
+                : " (saved on " + prettyDate(data.exportedAt) + ")";
+        String message;
+        if (currentPeople == 0) {
+            message = "Restore this backup" + when + "?\n\nIt has "
+                    + data.people.size() + " people and " + data.entries.size()
+                    + " entries. Your register is empty, so nothing will be lost.";
+        } else {
+            message = "Restore this backup" + when + "?\n\nIt has "
+                    + data.people.size() + " people and " + data.entries.size()
+                    + " entries.\n\nYour current register (" + currentPeople
+                    + " people, " + currentEntries + " entries) will be replaced. "
+                    + "This cannot be undone — tap Backup first if you want to keep it.";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Restore backup?")
+                .setMessage(message)
+                .setPositiveButton("Restore", (d, w) -> applyRestore(data))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void applyRestore(Backup.Data data) {
+        Map<Long, Integer> indexByBackupId = new HashMap<>();
+        List<Db.Person> people = new ArrayList<>();
+        List<List<Db.Entry>> entriesPerPerson = new ArrayList<>();
+        for (Backup.PersonData pd : data.people) {
+            indexByBackupId.put(pd.id, people.size());
+            Db.Person p = new Db.Person();
+            p.name = pd.name;
+            p.note = pd.note;
+            people.add(p);
+            entriesPerPerson.add(new ArrayList<>());
+        }
+        for (Backup.EntryData ed : data.entries) {
+            Db.Entry e = new Db.Entry();
+            e.direction = ed.direction;
+            e.amountPaise = ed.amountPaise;
+            e.roti = ed.roti;
+            e.tram = ed.tram;
+            e.otherGift = ed.otherGift;
+            e.occasion = ed.occasion;
+            e.reason = ed.reason;
+            e.date = ed.date;
+            entriesPerPerson.get(indexByBackupId.get(ed.personId)).add(e);
+        }
+        try {
+            db.replaceAll(people, entriesPerPerson);
+            showHome("");
+            Toast.makeText(this, "Restored: " + data.people.size() + " people, "
+                    + data.entries.size() + " entries", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            backupError("Restore failed, so your register was left unchanged. "
+                    + "Please try again.");
+        }
+    }
+
+    private void backupError(String message) {
+        new AlertDialog.Builder(this)
+                .setTitle("Could not restore")
+                .setMessage(message + "\n\nNothing in your register was changed.")
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     private LinearLayout statRow(String name, String value, int valueColor) {
@@ -396,6 +682,12 @@ public class MainActivity extends Activity {
         Button add = goldButton("+  Add money / roti / tram");
         add.setOnClickListener(v -> entryDialog(p, null));
         root.addView(add);
+        View spPdf = new View(this);
+        spPdf.setLayoutParams(new LinearLayout.LayoutParams(1, dp(10)));
+        root.addView(spPdf);
+        Button pdf = plainButton("Download PDF — " + p.name + " only");
+        pdf.setOnClickListener(v -> startPdfExport(p.id, p.name));
+        root.addView(pdf);
         View sp2 = new View(this);
         sp2.setLayoutParams(new LinearLayout.LayoutParams(1, dp(14)));
         root.addView(sp2);

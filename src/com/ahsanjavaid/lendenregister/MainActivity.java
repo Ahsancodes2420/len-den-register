@@ -66,6 +66,7 @@ public class MainActivity extends Activity {
 
     private Db db;
     private long openPersonId = -1;
+    private boolean onToolsPage = false;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -76,7 +77,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (openPersonId != -1) showHome("");
+        if (openPersonId != -1 || onToolsPage) showHome("");
         else super.onBackPressed();
     }
 
@@ -241,6 +242,7 @@ public class MainActivity extends Activity {
 
     private void showHome(String query) {
         openPersonId = -1;
+        onToolsPage = false;
         LinearLayout root = column(16);
         root.addView(header("Len-Den Register",
                 "Mubarak money, roti, tram — who gave, who to return to"));
@@ -257,7 +259,14 @@ public class MainActivity extends Activity {
         hisaab.addView(statRow(toReturn >= 0 ? "Still to return" : "Given extra",
                 rupees(Math.abs(toReturn)), GOLD == 0 ? INK : Color.parseColor("#8A6D00")));
         root.addView(hisaab);
-        root.addView(backupCard());
+
+        Button tools = plainButton("Backup, restore & PDF  ›");
+        LinearLayout.LayoutParams toolsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        toolsLp.bottomMargin = dp(12);
+        tools.setLayoutParams(toolsLp);
+        tools.setOnClickListener(v -> showTools());
+        root.addView(tools);
 
         EditText search = input("Search people…", InputType.TYPE_CLASS_TEXT);
         search.setText(query);
@@ -285,6 +294,66 @@ public class MainActivity extends Activity {
         });
 
         setContentView(scroll(root));
+    }
+
+    // ---------- second page: backup, restore & PDF ----------
+
+    private void showTools() {
+        openPersonId = -1;
+        onToolsPage = true;
+        LinearLayout root = column(16);
+
+        Button back = plainButton("‹  Back");
+        back.setOnClickListener(v -> showHome(""));
+        root.addView(back);
+        View sp = new View(this);
+        sp.setLayoutParams(new LinearLayout.LayoutParams(1, dp(12)));
+        root.addView(sp);
+
+        root.addView(header("Backup, restore & PDF",
+                "Save your register, bring it back, or download it as PDF"));
+        root.addView(backupCard());
+        root.addView(pdfCard());
+
+        setContentView(scroll(root));
+    }
+
+    /** PDF choice: whole register, or tap one person for their PDF only. */
+    private LinearLayout pdfCard() {
+        LinearLayout card = card();
+        card.addView(serif("Download PDF", 18, EMERALD));
+        TextView hint = tv("PDF is for viewing, printing and sharing. To move your "
+                + "register to a new phone, use Backup + Restore above.",
+                14, MUTED, false);
+        hint.setPadding(0, dp(4), 0, dp(10));
+        card.addView(hint);
+
+        Button whole = primaryButton("Download whole register PDF");
+        whole.setOnClickListener(v -> startPdfExport(-1, null));
+        card.addView(whole);
+
+        TextView or = tv("— or one person only —", 14, MUTED, true);
+        or.setGravity(Gravity.CENTER);
+        or.setPadding(0, dp(14), 0, dp(8));
+        card.addView(or);
+
+        List<Db.Person> people = db.listPeople();
+        if (people.isEmpty()) {
+            TextView none = tv("No people yet — add a person on the front page first, "
+                    + "then their name will appear here.", 14, MUTED, false);
+            card.addView(none);
+        }
+        for (Db.Person person : people) {
+            Button one = plainButton("⬇  " + person.name + " PDF");
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(8);
+            one.setLayoutParams(lp);
+            one.setOnClickListener(v -> startPdfExport(person.id, person.name));
+            card.addView(one);
+        }
+        return card;
     }
 
     // ---------- backup & restore (one JSON file, no login) ----------
@@ -316,16 +385,6 @@ public class MainActivity extends Activity {
         row.addView(restore);
         card.addView(row);
 
-        View gap2 = new View(this);
-        gap2.setLayoutParams(new LinearLayout.LayoutParams(1, dp(10)));
-        card.addView(gap2);
-        Button pdf = plainButton("Download PDF — whole register");
-        pdf.setOnClickListener(v -> startPdfExport(-1, null));
-        card.addView(pdf);
-        TextView pdfHint = tv("PDF is for viewing, printing and sharing. To move your "
-                + "register to a new phone, use Backup + Restore above.", 13, MUTED, false);
-        pdfHint.setPadding(0, dp(8), 0, 0);
-        card.addView(pdfHint);
         return card;
     }
 
@@ -538,7 +597,8 @@ public class MainActivity extends Activity {
         }
         try {
             db.replaceAll(people, entriesPerPerson);
-            showHome("");
+            if (onToolsPage) showTools();
+            else showHome("");
             Toast.makeText(this, "Restored: " + data.people.size() + " people, "
                     + data.entries.size() + " entries", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
@@ -658,6 +718,7 @@ public class MainActivity extends Activity {
         Db.Person p = db.getPerson(personId);
         if (p == null) { showHome(""); return; }
         openPersonId = personId;
+        onToolsPage = false;
 
         LinearLayout root = column(16);
         Button back = plainButton("‹  People");

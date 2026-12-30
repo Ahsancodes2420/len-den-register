@@ -1,26 +1,44 @@
 {
   "project_info": {
-    "project_number": "757089068460",
-    "project_id": "len-den-register",
-    "storage_bucket": "len-den-register.firebasestorage.app"
+    "project_number": "989304540933",
+    "project_id": "len-den-register-485b2",
+    "storage_bucket": "len-den-register-485b2.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:757089068460:android:f28aa277d1de9a4c734609",
+        "mobilesdk_app_id": "1:989304540933:android:86a42c841ec6de19eaf16c",
         "android_client_info": {
           "package_name": "com.ahsanjavaid.lendenregister"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "989304540933-a7uh353tt5ekbp6d4cuu41uhcmqp7r80.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.ahsanjavaid.lendenregister",
+            "certificate_hash": "e51d54ca640e322b0e865d3714808a5de807781d"
+          }
+        },
+        {
+          "client_id": "989304540933-ab2qdas1mcm42r0mp3rd3l6drf7ihkcm.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
-          "current_key": "AIzaSyDINzsMrpp1Jf3fzQcJ4wCptsBcUYSiGJQ"
+          "current_key": "AIzaSyCkBfPPCXknAhXxleGRxuODghvUOyqCKnQ"
         }
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "989304540933-ab2qdas1mcm42r0mp3rd3l6drf7ihkcm.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

@@ -34,8 +34,10 @@ phone. No account, no internet, no permissions.
 
 ## Features
 
-- People-only home screen with overall hisaab: Mubarak received,
-  you gave, still to return
+- Clean people-only front page: overall hisaab (Mubarak received,
+  you gave, still to return), search, add person, people list.
+  Backup, restore and PDF live on their own second page, reached with
+  the **Backup, restore & PDF** button
 - Each person's profile records entries with columns:
   **Date | Occasion | Money | Roti | Tram | Other gift | Reason**
 - Direction: they gave me / I gave them; zero-money roti/tram-only
@@ -46,7 +48,9 @@ phone. No account, no internet, no permissions.
   `len-den-backup-YYYY-MM-DD.json` file (Files, Google Drive, WhatsApp…)
   and restore it on a new phone. Restore checks the file first and asks
   before replacing your current register
-- **PDF download** — whole register, or one person from their profile,
+- **PDF download** — from the Backup, restore & PDF page, choose
+  **Download whole register PDF** or tap one person's name for their
+  PDF only (also available inside each person's profile),
   as `len-den-register-YYYY-MM-DD.pdf` / `len-den-<person>-YYYY-MM-DD.pdf`.
   Emerald-and-gold formatted pages with per-person totals and the
   Date | Occasion | Money | Roti | Tram | Other gift | Reason table
@@ -56,7 +60,9 @@ phone. No account, no internet, no permissions.
 
 ## Version
 
-1.1 (versionCode 2) — adds backup/restore and PDF download.
+1.2 (versionCode 3) — backup, restore and PDF moved to their own page;
+front page is just hisaab, search and people. PDF page offers whole
+register or one person. (1.1 added backup/restore and PDF download.)
 
 ## Build
 

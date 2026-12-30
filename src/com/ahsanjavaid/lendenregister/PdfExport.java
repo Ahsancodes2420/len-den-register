@@ -148,7 +148,7 @@ public final class PdfExport {
             paint.setTextSize(9);
             paint.setColor(MUTED);
             paint.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText("Len-Den Register · Page " + pageNumber,
+            canvas.drawText("Len-Den Register · Founder: Ahsan Javaid · Page " + pageNumber,
                     PAGE_W / 2f, PAGE_H - 24, paint);
             paint.setTextAlign(Paint.Align.LEFT);
             doc.finishPage(page);
